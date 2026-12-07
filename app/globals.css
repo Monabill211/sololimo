@@ -1,0 +1,17 @@
+@import "tailwindcss";
+
+@theme {
+  --color-navy: #0b1220;
+  --color-navy-light: #141d30;
+  --color-gold: #c9a227;
+  --color-gold-light: #e5c558;
+  --color-muted: #aab2c0;
+  --color-line: rgb(201 162 39 / .3);
+}
+
+html, body { overflow-x: clip; color-scheme: dark; }
+body { background: var(--color-navy); color: white; }
+::selection { background: var(--color-gold); color: var(--color-navy); }
+:focus-visible { outline: 2px solid var(--color-gold-light); outline-offset: 3px; }
+@keyframes fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: no-preference) { .enter { animation: fade-in .22s ease-out; } }

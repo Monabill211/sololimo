@@ -398,7 +398,7 @@ export function BookingForm({ data, booking, reload }: { data: Data; booking?: B
               الإجمالي {money(total, d.currency)} · المتبقي {money(round(total - paid), d.currency)}
             </p>
             <div className="border-t border-line" style={{ marginTop: 6, paddingTop: 6 }}>
-              <p className="text-muted">تكلفة الخدمات (من قاعدة البيانات): {money(dbCostEgp)}</p>
+              <p className="text-muted">تكلفة الخدمات (السعر التجاري ): {money(dbCostEgp)}</p>
               {expensesCostEgp > 0 && <p className="text-muted">مصاريف إضافية مخصومة: {money(expensesCostEgp)}</p>}
               <p className="text-muted">إجمالي التكاليف والمصاريف: {money(totalCostsEgp)}</p>
               <p className="font-bold text-gold-light">الصافي بعد خصم المصاريف: {money(netProfitEgp)}</p>

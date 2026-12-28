@@ -11,6 +11,12 @@ const paid = (rows: Booking[]) => rows.reduce((sum, row) => sum + toEgp(row, Num
 const balance = (rows: Booking[]) => rows.reduce((sum, row) => sum + toEgp(row, Number(row.balance_due)), 0);
 const active = (rows: Booking[]) => rows.filter(row => row.status !== "cancelled");
 
+const bookingCost = (data: Data, row: Booking) =>
+  Number(data.finance.find(f => f.booking_id === row.id)?.total_cost_egp ?? 0);
+
+const totalCost = (data: Data, rows: Booking[]) =>
+  rows.reduce((sum, row) => sum + bookingCost(data, row), 0);
+
 export function Dashboard({ data, reload }: { data: Data; reload: () => void }) {
   const today = dateInCairo();
   const nextWeek = addDays(today, 7);
@@ -19,14 +25,41 @@ export function Dashboard({ data, reload }: { data: Data; reload: () => void }) 
   const monthly = starting.filter(row => row.start_date.startsWith(month));
   const todayRows = starting.filter(row => row.start_date <= today && row.end_date > today);
   const weekRows = starting.filter(row => row.start_date <= nextWeek && row.end_date > addDays(today, 1));
+
+  const monthlyGross = total(monthly);
+  const monthlyExpenses = totalCost(data, monthly);
+  const monthlyNet = monthlyGross - monthlyExpenses;
+
   return <>
     <Header title="لوحة التحكم"><Link href="/bookings/new" className={primary} style={actionSpace}>حجز جديد ←</Link></Header>
     <div className={`${card} grid gap-4 sm:grid-cols-3`} style={{ padding: 18, marginBottom: 16 }}>
-      {[["حجوزات اليوم", todayRows.length], ["الأيام السبعة المقبلة", weekRows.length], ["إجمالي حجوزات الشهر", money(total(monthly))], ["المتبقي من حجوزات الشهر", money(balance(monthly))]].map(([label, value]) =>
-        <div key={label} className="grid gap-1"><span className="text-sm text-muted">{label}</span><strong className="break-words text-xl text-gold-light">{value}</strong></div>)}
+      {[
+        ["حجوزات اليوم", todayRows.length],
+        ["الأيام السبعة المقبلة", weekRows.length],
+        ["إجمالي الشهر (قبل المصاريف)", money(monthlyGross)],
+        ["المصاريف المخصومة (الشهر)", money(monthlyExpenses)],
+        ["الصافي بعد المصاريف (الشهر)", money(monthlyNet)],
+        ["المتبقي من حجوزات الشهر", money(balance(monthly))],
+      ].map(([label, value]) =>
+        <div key={label} className="grid gap-1">
+          <span className="text-sm text-muted">{label}</span>
+          <strong className="break-words text-xl text-gold-light">{value}</strong>
+        </div>
+      )}
       {Object.entries(sources).map(([source, name]) => {
         const rows = monthly.filter(row => row.source === source);
-        return <div className="grid gap-1" key={source}><span className="text-sm text-muted">{name} · {rows.length} حجز هذا الشهر</span><strong>{money(total(rows))}</strong><span className="text-sm text-muted">المتبقي {money(balance(rows))}</span></div>;
+        const gross = total(rows);
+        const expenses = totalCost(data, rows);
+        const net = gross - expenses;
+        return (
+          <div className="grid gap-1" key={source}>
+            <span className="text-sm text-muted">{name} · {rows.length} حجز هذا الشهر</span>
+            <strong>قبل المصاريف: {money(gross)}</strong>
+            <span className="text-sm text-muted">المصاريف: {money(expenses)}</span>
+            <span className="text-sm font-bold text-gold-light">بعد الخصم: {money(net)}</span>
+            <span className="text-sm text-muted">المتبقي {money(balance(rows))}</span>
+          </div>
+        );
       })}
     </div>
     <section className={card} style={{ padding: 16, marginBottom: 18 }}>
@@ -51,8 +84,18 @@ function csvCell(value: unknown) {
 
 function exportCsv(data: Data, rows: Booking[]) {
   const contents = [
-    ["الكود", "العميل", "الهاتف", "الخدمة", "البند", "المصدر", "البداية", "النهاية", "الحالة", "الدفع", "العملة", "الإجمالي", "المدفوع", "المتبقي", "الإجمالي بالجنيه", "المدفوع بالجنيه", "المتبقي بالجنيه"],
-    ...rows.map(row => [shortCode(row), row.customer_name, row.customer_phone, types[row.booking_type], itemName(data, row), sources[row.source], row.start_date, row.end_date, statuses[row.status], payments[row.payment_option], row.currency, Number(row.total), Number(row.amount_paid), Number(row.balance_due), Number(row.total_egp), toEgp(row, Number(row.amount_paid)), toEgp(row, Number(row.balance_due))]),
+    ["الكود", "العميل", "الهاتف", "الخدمة", "البند", "المصدر", "البداية", "النهاية", "الحالة", "الدفع", "العملة", "الإجمالي", "المدفوع", "المتبقي", "قبل المصاريف بالجنيه", "المصاريف بالجنيه", "الصافي بعد المصاريف بالجنيه", "المدفوع بالجنيه", "المتبقي بالجنيه"],
+    ...rows.map(row => {
+      const grossEgp = Number(row.total_egp);
+      const costEgp = bookingCost(data, row);
+      const netEgp = grossEgp - costEgp;
+      return [
+        shortCode(row), row.customer_name, row.customer_phone, types[row.booking_type], itemName(data, row),
+        sources[row.source], row.start_date, row.end_date, statuses[row.status], payments[row.payment_option],
+        row.currency, Number(row.total), Number(row.amount_paid), Number(row.balance_due),
+        grossEgp, costEgp, netEgp, toEgp(row, Number(row.amount_paid)), toEgp(row, Number(row.balance_due)),
+      ];
+    }),
   ].map(row => row.map(csvCell).join(",")).join("\r\n");
   const url = URL.createObjectURL(new Blob(["\uFEFF", contents], { type: "text/csv;charset=utf-8" }));
   const link = document.createElement("a");
@@ -84,11 +127,22 @@ export function Reports({ data }: { data: Data }) {
     {!!rows.length && <div className="grid gap-4">
       {groups.map(({ label, entries }) => <section className={card} key={label} style={{ padding: 14 }}>
         <h2 className="text-lg font-bold" style={{ marginBottom: 8 }}>{label}</h2>
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{entries.map(([name, bookings]) => <div key={name} className="rounded-xl border border-line" style={{ padding: 12 }}>
-          <h3 className="font-bold text-gold-light">{name}</h3>
-          <p>{bookings.length} حجز</p><p className="text-sm">قيمة الحجوزات {money(total(active(bookings)))}</p>
-          <p className="text-sm text-muted">الإيراد المحصل {money(paid(bookings))}</p>
-        </div>)}</div>
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{entries.map(([name, bookings]) => {
+          const activeRows = active(bookings);
+          const gross = total(activeRows);
+          const expenses = totalCost(data, activeRows);
+          const net = gross - expenses;
+          return (
+            <div key={name} className="rounded-xl border border-line" style={{ padding: 12 }}>
+              <h3 className="font-bold text-gold-light">{name}</h3>
+              <p>{bookings.length} حجز</p>
+              <p className="text-sm">قبل المصاريف: {money(gross)}</p>
+              <p className="text-sm text-muted">المصاريف المخصومة: {money(expenses)}</p>
+              <p className="text-sm font-bold text-gold-light">بعد الخصم (الصافي): {money(net)}</p>
+              <p className="text-sm text-muted">الإيراد المحصل {money(paid(bookings))}</p>
+            </div>
+          );
+        })}</div>
       </section>)}
     </div>}
   </>;

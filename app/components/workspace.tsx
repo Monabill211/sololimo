@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Data, useData } from "../lib/data";
-import { dateInCairo, money } from "../lib/model";
+import { dateInCairo, money, toEgp } from "../lib/model";
 import { BookingForm } from "./booking-form";
 import { Bookings } from "./bookings";
 import { CustomerDetails, Customers } from "./customers";
@@ -13,6 +13,66 @@ const titles: Record<View, string> = {
   dashboard: "لوحة التحكم", bookings: "الحجوزات", new: "حجز جديد", edit: "تعديل الحجز",
   customers: "العملاء", customer: "العميل", reports: "التقارير",
 };
+
+function AllMoneySummary({ data }: { data: Data }) {
+  const today = dateInCairo();
+  const activeRows = data.bookings.filter(row => row.status !== "cancelled");
+  const upcomingRows = activeRows.filter(row => row.start_date > today);
+
+  const gross = activeRows.reduce((sum, row) => sum + Number(row.total_egp), 0);
+  const expenses = activeRows.reduce((sum, row) => sum + Number(data.finance.find(f => f.booking_id === row.id)?.total_cost_egp ?? 0), 0);
+  const net = gross - expenses;
+  const paid = activeRows.reduce((sum, row) => sum + toEgp(row, Number(row.amount_paid)), 0);
+  const balance = activeRows.reduce((sum, row) => sum + toEgp(row, Number(row.balance_due)), 0);
+
+  const upcomingGross = upcomingRows.reduce((sum, row) => sum + Number(row.total_egp), 0);
+  const upcomingExpenses = upcomingRows.reduce((sum, row) => sum + Number(data.finance.find(f => f.booking_id === row.id)?.total_cost_egp ?? 0), 0);
+  const upcomingNet = upcomingGross - upcomingExpenses;
+
+  return (
+    <section className={card} style={{ padding: 16, marginBottom: 16 }}>
+      <div className="flex flex-wrap items-center justify-between gap-2" style={{ marginBottom: 12 }}>
+        <h2 className="font-bold text-gold-light">ملخص الفلوس الكلي (شامل الحجوزات القادمة)</h2>
+        <span className="text-sm text-muted">
+          إجمالي {activeRows.length} حجز نشط · منها {upcomingRows.length} حجز قادم
+        </span>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-1 rounded-xl border border-line bg-navy" style={{ padding: 10 }}>
+          <span className="text-sm text-muted">الإجمالي الكلي (قبل المصاريف)</span>
+          <strong className="text-lg text-gold-light">{money(gross)}</strong>
+        </div>
+
+        <div className="grid gap-1 rounded-xl border border-line bg-navy" style={{ padding: 10 }}>
+          <span className="text-sm text-muted">إجمالي المصاريف</span>
+          <strong className="text-lg">{money(expenses)}</strong>
+        </div>
+
+        <div className="grid gap-1 rounded-xl border border-line bg-navy" style={{ padding: 10 }}>
+          <span className="text-sm text-muted">الصافي الكلي (بعد المصاريف)</span>
+          <strong className="text-lg text-gold-light">{money(net)}</strong>
+        </div>
+
+        <div className="grid gap-1 rounded-xl border border-line bg-navy" style={{ padding: 10 }}>
+          <span className="text-sm text-muted">إجمالي المحصل (المدفوع)</span>
+          <strong className="text-lg">{money(paid)}</strong>
+        </div>
+
+        <div className="grid gap-1 rounded-xl border border-line bg-navy" style={{ padding: 10 }}>
+          <span className="text-sm text-muted">إجمالي المتبقي</span>
+          <strong className="text-lg">{money(balance)}</strong>
+        </div>
+
+        <div className="grid gap-1 rounded-xl border border-line bg-navy" style={{ padding: 10 }}>
+          <span className="text-sm text-muted">الحجوزات القادمة ({upcomingRows.length} حجز)</span>
+          <strong className="text-lg text-gold-light">{money(upcomingGross)}</strong>
+          <span className="text-xs text-muted">صافي القادم بعد المصاريف: {money(upcomingNet)}</span>
+        </div>
+      </div>
+    </section>
+  );
+}
 
 function PercentCalculator({ data }: { data: Data }) {
   const [percent, setPercent] = useState("10");
@@ -99,7 +159,10 @@ export function Workspace({ view, id, source }: { view: View; id?: string; sourc
       <Notice error>تعذر تحميل البيانات. {error}</Notice>
       <button className={secondary} style={actionSpace} onClick={reload}>إعادة المحاولة</button>
     </div>}
-    {data && (view === "dashboard" || view === "reports") && <PercentCalculator data={data} />}
+    {data && (view === "dashboard" || view === "reports") && <>
+      <AllMoneySummary data={data} />
+      <PercentCalculator data={data} />
+    </>}
     {content}
   </Shell>;
 }

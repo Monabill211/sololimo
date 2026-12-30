@@ -82,13 +82,17 @@ function FieldGrid({ items }: { items: FieldItem[] }) {
 function BookingDetails({ data, booking: b, reload, close }: { data: Data; booking: Booking; reload: () => void; close: () => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState<"cancel" | "delete" | null>(null);
+  const [confirm, setConfirm] = useState<"cancel" | "delete" | "pay" | null>(null);
   const [cancelled, setCancelled] = useState(false);
+  const [paidFull, setPaidFull] = useState(false);
 
   const finance = data.finance.find(row => row.booking_id === b.id);
   const currency = (amount: number) => money(amount, b.currency);
   const location = /^https?:\/\//i.test(b.pickup_location_url || "") ? b.pickup_location_url : null;
   const endDisplay = inclusiveEnd(b);
+
+  const amountPaid = paidFull ? Number(b.total) : Number(b.amount_paid);
+  const balanceDue = paidFull ? 0 : Number(b.balance_due);
 
   const grossEgp = Number(b.total_egp);
   const totalCostEgp = Number(finance?.total_cost_egp ?? 0);
@@ -113,8 +117,8 @@ function BookingDetails({ data, booking: b, reload, close }: { data: Data; booki
 
   const moneyFields: FieldItem[] = [
     ["الإجمالي (قبل المصاريف)", b.currency === "EGP" ? money(grossEgp) : `${currency(b.total)} (${money(grossEgp)})`],
-    ["المدفوع", currency(b.amount_paid)],
-    ["المتبقي", currency(b.balance_due)],
+    ["المدفوع", currency(amountPaid)],
+    ["المتبقي", currency(balanceDue)],
     ["طريقة الدفع", payments[b.payment_option]],
     ["المصاريف التجاري", commercialCostEgp > 0 ? money(commercialCostEgp) : null],
     ["مصاريف أخرى", otherCostEgp > 0 ? money(otherCostEgp) : null],
@@ -158,11 +162,39 @@ function BookingDetails({ data, booking: b, reload, close }: { data: Data; booki
       {b.source === "system" && (
         <Link href={`/bookings/${b.id}/edit`} className={primary} style={actionSpace}>تعديل الحجز</Link>
       )}
+      {balanceDue > 0 && b.status !== "cancelled" && !cancelled && (
+        <button disabled={busy} className={`${primary} bg-emerald-600 text-white`} style={actionSpace} onClick={() => setConfirm("pay")}>تم الدفع</button>
+      )}
       {b.source === "system" && b.status !== "cancelled" && !cancelled && (
         <button disabled={busy} className={secondary} style={actionSpace} onClick={() => setConfirm("cancel")}>إلغاء الحجز</button>
       )}
       <button disabled={busy} className={`${secondary} text-red-400`} style={actionSpace} onClick={() => setConfirm("delete")}>حذف الحجز</button>
     </div>
+
+    {paidFull && (
+      <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-sm font-semibold text-emerald-300" style={{ padding: "10px 12px", marginBottom: 14 }}>
+        ✓ تم تأكيد الدفع بالكامل بنجاح.
+      </div>
+    )}
+
+    {confirm === "pay" && <div className="grid gap-2" style={{ marginBottom: 14 }}>
+      <p>تأكيد سداد المبلغ المتبقي بالكامل ({currency(balanceDue)})؟</p>
+      <div className="flex gap-2">
+        <button disabled={busy} className={`${primary} bg-emerald-600 text-white`} style={actionSpace} onClick={async () => {
+          setBusy(true);
+          setError("");
+          try {
+            const { error } = await database().from("bookings").update({ amount_paid: b.total }).eq("id", b.id).select("id").single();
+            if (error) throw error;
+            setPaidFull(true);
+            setConfirm(null);
+            reload();
+          } catch (failure) { setError(errorText(failure)); }
+          finally { setBusy(false); }
+        }}>{busy ? "جارٍ التأكيد…" : "تأكيد الدفع"}</button>
+        <button disabled={busy} className={secondary} style={actionSpace} onClick={() => setConfirm(null)}>رجوع</button>
+      </div>
+    </div>}
 
     {confirm === "cancel" && <div className="grid gap-2" style={{ marginBottom: 14 }}>
       <p>تأكيد إلغاء هذا الحجز؟</p>

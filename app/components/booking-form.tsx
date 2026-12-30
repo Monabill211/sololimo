@@ -38,6 +38,26 @@ function initial(booking?: Booking) {
 type Draft = ReturnType<typeof initial>;
 type TextKey = { [K in keyof Draft]: Draft[K] extends string ? K : never }[keyof Draft];
 
+function initialQuickAirport() {
+  return {
+    item: "",
+    start: dateInCairo(),
+    airport: "",
+    flight: "",
+    time: "",
+    passengers: "1",
+    sign: "",
+    bags: "0",
+    country: "",
+    visa: "" as NonNullable<Booking["visa_status"]> | "",
+    documents: "",
+    notes: "",
+    price: "",
+    cost: "",
+  };
+}
+type QuickAirport = ReturnType<typeof initialQuickAirport>;
+
 function calcService(d: Draft, data: Data, booking?: Booking) {
   const car = d.kind === "car";
   const airport = d.kind === "airport";
@@ -54,7 +74,6 @@ function calcService(d: Draft, data: Data, booking?: Booking) {
   const rate = usd ? (booking?.currency === "USD" ? Number(booking.exchange_rate) : data.rate) : 1;
   const zoneDays = zone ? Number(d.zoneDays) : 0;
 
-  // السعر والمصاريف التجاري يدوية بالكامل (بدون أي أسعار أو تكاليف من الداتا بيز)
   const unit = Math.max(0, Number(d.unit) || 0);
   const commercialCost = Math.max(0, Number(d.commercialCost) || 0);
   const commercialCostEgp = usd ? round(commercialCost * rate) : round(commercialCost);
@@ -87,13 +106,9 @@ export function BookingForm({ data, booking, reload }: { data: Data; booking?: B
   const [services, setServices] = useState<Draft[]>([]);
   const [otherExpenses, setOtherExpenses] = useState("");
 
-  // إضافة خدمة مطار سريعة مع الحجز
+  // إضافة خدمة مطار كاملة مع الحجز
   const [withAirport, setWithAirport] = useState(false);
-  const [airportServiceId, setAirportServiceId] = useState("");
-  const [quickAirportName, setQuickAirportName] = useState("");
-  const [quickAirportFlight, setQuickAirportFlight] = useState("");
-  const [quickAirportPrice, setQuickAirportPrice] = useState("");
-  const [quickAirportCost, setQuickAirportCost] = useState("");
+  const [qa, setQa] = useState<QuickAirport>(() => initialQuickAirport());
 
   const [step, setStep] = useState(booking ? 3 : 1);
   const [query, setQuery] = useState("");
@@ -106,6 +121,9 @@ export function BookingForm({ data, booking, reload }: { data: Data; booking?: B
   function change<K extends keyof Draft>(key: K, value: Draft[K]) {
     setDraft(current => ({ ...current, [key]: value }));
   }
+  function changeQa<K extends keyof QuickAirport>(key: K, value: QuickAirport[K]) {
+    setQa(current => ({ ...current, [key]: value }));
+  }
 
   const d = draft;
   const currentCalc = calcService(d, data, booking);
@@ -116,9 +134,9 @@ export function BookingForm({ data, booking, reload }: { data: Data; booking?: B
   } = currentCalc;
 
   const airportCatalog = data.catalog.airport.filter(entry => entry.active);
-  const quickAirportItem = airportCatalog.find(entry => entry.id === airportServiceId);
-  const quickAirportPriceNum = withAirport ? Math.max(0, Number(quickAirportPrice) || 0) : 0;
-  const quickAirportCostNum = withAirport ? Math.max(0, Number(quickAirportCost) || 0) : 0;
+  const quickAirportItem = airportCatalog.find(entry => entry.id === qa.item);
+  const quickAirportPriceNum = withAirport ? Math.max(0, Number(qa.price) || 0) : 0;
+  const quickAirportCostNum = withAirport ? Math.max(0, Number(qa.cost) || 0) : 0;
   const quickAirportCostEgp = usd ? round(quickAirportCostNum * rate) : round(quickAirportCostNum);
 
   const previousCalcs = services.map(s => ({ draft: s, calc: calcService({ ...s, currency: d.currency }, data) }));
@@ -153,8 +171,9 @@ export function BookingForm({ data, booking, reload }: { data: Data; booking?: B
     if (zone && (!Number.isInteger(zoneDays) || zoneDays < 1 || zoneDays > days)) return "أيام المنطقة يجب أن تكون ضمن مدة الحجز.";
     if (hotel && !d.hotel.trim()) return "اسم الفندق مطلوب.";
     if (withAirport) {
-      if (!airportServiceId) return "اختر بند خدمة المطار.";
-      if (!quickAirportName.trim()) return "اختر اسم المطار لخدمة المطار.";
+      if (!qa.item) return "اختر بند خدمة المطار.";
+      if (!qa.start) return "أدخل تاريخ خدمة المطار.";
+      if (!qa.airport.trim()) return "اختر اسم المطار لخدمة المطار.";
     }
     return "";
   }
@@ -266,10 +285,12 @@ export function BookingForm({ data, booking, reload }: { data: Data; booking?: B
         );
       }
 
-      // حفظ خدمة المطار المضافة سريعاً (إن تم تفعيلها)
-      if (!booking && withAirport && airportServiceId) {
+      // حفظ خدمة المطار المضافة مع الحجز بكامل بياناتها
+      if (!booking && withAirport && qa.item) {
         const airportPaid = remainingPaid;
         const expenseNote = otherExpensesAmount > 0 ? `[مصاريف مخصومة: ${money(otherExpensesAmount, d.currency)}]` : "";
+        const qaCombinedNotes = [qa.notes.trim(), expenseNote].filter(Boolean).join(" | ") || null;
+
         await saveBooking(
           crypto.randomUUID(),
           false,
@@ -278,10 +299,10 @@ export function BookingForm({ data, booking, reload }: { data: Data; booking?: B
             booking_type: "airport",
             car_id: null,
             apartment_id: null,
-            airport_service_id: airportServiceId,
-            start_date: d.start,
-            end_date: addDays(d.start, 1),
-            notes: expenseNote || null,
+            airport_service_id: qa.item,
+            start_date: qa.start || d.start,
+            end_date: addDays(qa.start || d.start, 1),
+            notes: qaCombinedNotes,
             currency: d.currency,
             exchange_rate: rate,
             unit_price: quickAirportPriceNum,
@@ -292,18 +313,18 @@ export function BookingForm({ data, booking, reload }: { data: Data; booking?: B
             payment_option: d.payment,
             amount_paid: airportPaid,
             trip_type: null,
-            airport_name: quickAirportName.trim(),
+            airport_name: qa.airport.trim(),
             pickup_address: null,
             pickup_location_url: null,
-            flight_number: quickAirportFlight.trim() || d.flight.trim() || null,
-            service_time: d.time || null,
-            passengers: Number(d.passengers) || 1,
-            sign_name: d.sign.trim() || null,
-            bags: Number(d.bags) || 0,
+            flight_number: qa.flight.trim() || null,
+            service_time: qa.time || null,
+            passengers: Number(qa.passengers) || 1,
+            sign_name: qa.sign.trim() || null,
+            bags: Number(qa.bags) || 0,
             companions: [],
-            traveler_country: null,
-            visa_status: null,
-            documents_notes: null,
+            traveler_country: qa.country.trim() || null,
+            visa_status: qa.visa || null,
+            documents_notes: qa.documents.trim() || null,
             hotel_name: null,
             room_type: null,
             rooms: null,
@@ -398,7 +419,7 @@ export function BookingForm({ data, booking, reload }: { data: Data; booking?: B
             {notes("ملاحظات الحجز", "notes")}
           </div>
 
-          {/* إضافة خدمة مطار سريعة داخل نفس الحجز */}
+          {/* إضافة خدمة مطار كاملة داخل نفس الحجز */}
           {!booking && !airport && airportCatalog.length > 0 && (
             <div className="grid gap-3 rounded-xl border border-line bg-navy/50" style={{ padding: 12 }}>
               <label className="flex min-h-11 cursor-pointer items-center gap-2 font-bold text-gold-light">
@@ -409,25 +430,74 @@ export function BookingForm({ data, booking, reload }: { data: Data; booking?: B
                   onChange={event => {
                     const checked = event.target.checked;
                     setWithAirport(checked);
-                    if (checked && !quickAirportName && d.airport) setQuickAirportName(d.airport);
+                    if (checked) {
+                      setQa(prev => ({
+                        ...prev,
+                        start: prev.start || d.start,
+                        airport: prev.airport || d.airport,
+                        flight: prev.flight || d.flight,
+                        time: prev.time || d.time,
+                        passengers: prev.passengers === "1" ? d.passengers : prev.passengers,
+                        sign: prev.sign || d.sign,
+                        bags: prev.bags === "0" ? d.bags : prev.bags,
+                      }));
+                    }
                   }}
                 />
                 إضافة خدمة مطار مع هذا الحجز
               </label>
+
               {withAirport && (
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label="بند خدمة المطار">
                     <Select
                       blank="اختر خدمة المطار"
-                      value={airportServiceId}
-                      onChange={setAirportServiceId}
+                      value={qa.item}
+                      onChange={value => changeQa("item", value)}
                       options={Object.fromEntries(airportCatalog.map(entry => [entry.id, entry.name_ar]))}
                     />
                   </Field>
-                  <Field label="رقم الرحلة (اختياري)">
-                    <input className={control} style={inputSpace} value={quickAirportFlight} onChange={event => setQuickAirportFlight(event.target.value)} />
+                  <Field label="تاريخ خدمة المطار">
+                    <input className={control} style={inputSpace} type="date" required value={qa.start}
+                      onChange={event => changeQa("start", event.target.value)} />
                   </Field>
-                  <AirportInput value={quickAirportName} setValue={setQuickAirportName} />
+                  <AirportInput value={qa.airport} setValue={value => changeQa("airport", value)} />
+                  <Field label="رقم الرحلة">
+                    <input className={control} style={inputSpace} value={qa.flight}
+                      onChange={event => changeQa("flight", event.target.value)} />
+                  </Field>
+                  <Field label="وقت الخدمة">
+                    <input className={control} style={inputSpace} type="time" value={qa.time}
+                      onChange={event => changeQa("time", event.target.value)} />
+                  </Field>
+                  <Field label="عدد الركاب">
+                    <input className={control} style={inputSpace} type="number" min={1} max={100} required value={qa.passengers}
+                      onChange={event => changeQa("passengers", event.target.value)} />
+                  </Field>
+                  <Field label="اسم اللافتة">
+                    <input className={control} style={inputSpace} value={qa.sign}
+                      onChange={event => changeQa("sign", event.target.value)} />
+                  </Field>
+                  <Field label="عدد الحقائب">
+                    <input className={control} style={inputSpace} type="number" min={0} required value={qa.bags}
+                      onChange={event => changeQa("bags", event.target.value)} />
+                  </Field>
+                  <Field label="بلد المسافر">
+                    <input className={control} style={inputSpace} value={qa.country}
+                      onChange={event => changeQa("country", event.target.value)} />
+                  </Field>
+                  <Field label="حالة التأشيرة">
+                    <Select blank="اختر الحالة" value={qa.visa} options={visas}
+                      onChange={value => changeQa("visa", value as QuickAirport["visa"])} />
+                  </Field>
+                  <Field label="ملاحظات المستندات">
+                    <textarea className={control} style={inputSpace} rows={3} value={qa.documents}
+                      onChange={event => changeQa("documents", event.target.value)} />
+                  </Field>
+                  <Field label="ملاحظات خدمة المطار">
+                    <textarea className={control} style={inputSpace} rows={3} value={qa.notes}
+                      onChange={event => changeQa("notes", event.target.value)} />
+                  </Field>
                 </div>
               )}
             </div>
@@ -483,12 +553,12 @@ export function BookingForm({ data, booking, reload }: { data: Data; booking?: B
 
             {withAirport && <>
               <Field label={`سعر خدمة المطار (${quickAirportItem?.name_ar || ""})`}>
-                <input className={control} style={inputSpace} type="number" min="0" step="0.01" required value={quickAirportPrice}
-                  onChange={event => setQuickAirportPrice(event.target.value)} placeholder="أدخل سعر خدمة المطار" />
+                <input className={control} style={inputSpace} type="number" min="0" step="0.01" required value={qa.price}
+                  onChange={event => changeQa("price", event.target.value)} placeholder="أدخل سعر خدمة المطار" />
               </Field>
               <Field label="المصاريف التجاري لخدمة المطار (اختياري)">
-                <input className={control} style={inputSpace} type="number" min="0" step="0.01" value={quickAirportCost}
-                  onChange={event => setQuickAirportCost(event.target.value)} placeholder="0" />
+                <input className={control} style={inputSpace} type="number" min="0" step="0.01" value={qa.cost}
+                  onChange={event => changeQa("cost", event.target.value)} placeholder="0" />
               </Field>
             </>}
 

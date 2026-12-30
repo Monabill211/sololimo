@@ -117,7 +117,17 @@ function PercentCalculator({ data }: { data: Data }) {
           />
         </Field>
 
-        
+        <div className="grid gap-1 rounded-xl border border-line bg-navy" style={{ padding: 10 }}>
+          <span className="text-sm text-muted">{pct}% من الإجمالي (قبل المصاريف)</span>
+          <strong className="text-lg text-gold-light">{money(fromGross)}</strong>
+          <span className="text-xs text-muted">الإجمالي: {money(gross)}</span>
+        </div>
+
+        <div className="grid gap-1 rounded-xl border border-line bg-navy" style={{ padding: 10 }}>
+          <span className="text-sm text-muted">{pct}% من الصافي (بعد المصاريف)</span>
+          <strong className="text-lg text-gold-light">{money(fromNet)}</strong>
+          <span className="text-xs text-muted">الصافي: {money(net)}</span>
+        </div>
       </div>
     </section>
   );

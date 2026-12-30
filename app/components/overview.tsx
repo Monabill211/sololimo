@@ -24,7 +24,9 @@ export function Dashboard({ data, reload }: { data: Data; reload: () => void }) 
   const starting = active(data.bookings);
   const monthly = starting.filter(row => row.start_date.startsWith(month));
   const todayRows = starting.filter(row => row.start_date <= today && row.end_date > today);
-  const weekRows = starting.filter(row => row.start_date <= nextWeek && row.end_date > addDays(today, 1));
+const weekRows = starting
+  .filter(row => row.start_date <= nextWeek && row.end_date > addDays(today, 1))
+  .sort((a, b) => a.start_date.localeCompare(b.start_date) || (a.service_time || "").localeCompare(b.service_time || ""));
 
   const monthlyGross = total(monthly);
   const monthlyExpenses = totalCost(data, monthly);

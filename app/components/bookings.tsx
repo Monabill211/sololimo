@@ -18,21 +18,6 @@ export function Select({ value, onChange, options, blank }: {
 const inclusiveEnd = (row: Booking) => (row.days <= 1 ? row.start_date : addDays(row.end_date, -1));
 const round = (amount: number) => Math.round((amount + Number.EPSILON) * 100) / 100;
 
-function parseManualExpenseEgp(b: Booking, maxCostEgp: number) {
-  const match = b.notes?.match(/\[مصاريف(?:\s+مخصومة)?:\s*([^\]]+)\]/);
-  if (!match) return 0;
-  const normalized = match[1]
-    .replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 0x0660))
-    .replace(/٬/g, "")
-    .replace(/٫/g, ".");
-  const numMatch = normalized.replace(/,/g, "").match(/\d+(?:\.\d+)?/);
-  if (!numMatch) return 0;
-  const amount = Number(numMatch[0]);
-  if (!Number.isFinite(amount) || amount <= 0) return 0;
-  const egp = b.currency === "USD" ? amount * Number(b.exchange_rate || 1) : amount;
-  return Math.min(round(egp), maxCostEgp);
-}
-
 export function BookingList({ data, bookings, reload, group = true }: {
   data: Data; bookings: Booking[]; reload: () => void; group?: boolean;
 }) {
@@ -107,9 +92,8 @@ function BookingDetails({ data, booking: b, reload, close }: { data: Data; booki
 
   const grossEgp = Number(b.total_egp);
   const totalCostEgp = Number(finance?.total_cost_egp ?? 0);
-  const manualCostEgp = parseManualExpenseEgp(b, totalCostEgp);
-  const dbCostEgp = Math.max(0, round(totalCostEgp - manualCostEgp));
-  const dbExtrasCostEgp = Math.max(0, round(Number(finance?.extras_cost_egp ?? 0) - manualCostEgp));
+  const otherCostEgp = Number(finance?.extras_cost_egp ?? 0);
+  const commercialCostEgp = Math.max(0, round(totalCostEgp - otherCostEgp));
   const netEgp = round(grossEgp - totalCostEgp);
 
   const cleanNotes = b.notes
@@ -132,10 +116,10 @@ function BookingDetails({ data, booking: b, reload, close }: { data: Data; booki
     ["المدفوع", currency(b.amount_paid)],
     ["المتبقي", currency(b.balance_due)],
     ["طريقة الدفع", payments[b.payment_option]],
-    ["مصاريف  (تكلفة التجارية)", dbCostEgp > 0 ? money(dbCostEgp) : null],
-    ["مصاريف ساعة الحجز", manualCostEgp > 0 ? money(manualCostEgp) : null],
-    ["إجمالي المصاريف المخصومة", dbCostEgp > 0 && manualCostEgp > 0 ? money(totalCostEgp) : null],
-    ["الصافي بعد المصاريف", totalCostEgp > 0 ? <span key="net" className="font-bold text-gold-light">{money(netEgp)}</span> : null],
+    ["المصاريف التجاري", commercialCostEgp > 0 ? money(commercialCostEgp) : null],
+    ["مصاريف أخرى", otherCostEgp > 0 ? money(otherCostEgp) : null],
+    ["إجمالي المصاريف", commercialCostEgp > 0 && otherCostEgp > 0 ? money(totalCostEgp) : null],
+    ["الصافي بعد المصاريف", <span key="net" className="font-bold text-gold-light">{money(netEgp)}</span>],
   ];
 
   const serviceFields: FieldItem[] = [
@@ -149,7 +133,6 @@ function BookingDetails({ data, booking: b, reload, close }: { data: Data; booki
     ["اسم اللافتة", b.sign_name],
     ["المنطقة", data.zones.find(zone => zone.id === b.zone_id)?.name_ar],
     ["أيام المنطقة", b.zone_days && b.zone_days > 0 ? b.zone_days : null],
-    ["رسوم المنطقة", b.zone_fee && Number(b.zone_fee) > 0 ? currency(b.zone_fee) : null],
     ["الفندق", b.hotel_name],
     ["الغرفة", b.room_type && rooms[b.room_type]],
     ["عدد الغرف", b.rooms],
@@ -160,12 +143,10 @@ function BookingDetails({ data, booking: b, reload, close }: { data: Data; booki
 
   const extraFields: FieldItem[] = [
     ["المصدر", <Badge key="source" source={b.source} />],
-    ["سعر الوحدة", currency(b.unit_price)],
+    [b.days <= 1 ? "سعر الخدمة" : "سعر اليوم", currency(b.unit_price)],
     ["الإضافات", Number(b.extras_total) > 0 ? currency(b.extras_total) : null],
     ["الخصم", Number(b.discount_amount) > 0 ? currency(b.discount_amount) : null],
     ["سعر الصرف", b.currency === "USD" ? b.exchange_rate : null],
-    ["تكلفة الوحدة ( السعر التجاري)", finance && Number(finance.unit_cost_egp) > 0 ? money(finance.unit_cost_egp) : null],
-    ["تكلفة الإضافات ", dbExtrasCostEgp > 0 ? money(dbExtrasCostEgp) : null],
     ["نسبة العمولة", b.commission_percent != null ? `${b.commission_percent}%` : null],
     ["العمولة بالجنيه", b.commission_egp != null ? money(b.commission_egp) : null],
     ["حصة المالك", b.owner_share_egp != null ? money(b.owner_share_egp) : null],
